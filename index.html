@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KDAPES - AI Pest Detection for Farmers</title>
+  <meta
+    name="description"
+    content="KDAPES is an AI-powered crop pest detection and risk assessment website for farmers. Upload a crop image to identify pests, assess risk, and get recommendations."
+  />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="logo">
+      <div class="logo-icon" aria-hidden="true">KD</div>
+      <div class="logo-text">
+        <h1>KDAPES</h1>
+        <p>AI Pest Detection System</p>
+      </div>
+    </div>
+    <div class="header-status">
+      <div class="status-dot"></div>
+      <span>System Online</span>
+    </div>
+  </header>
+
+  <div id="alert-banner" role="alert">
+    <span class="alert-icon" aria-hidden="true">!</span>
+    <span id="alert-text">High pest risk detected. Immediate action required.</span>
+  </div>
+
+  <div id="fcm-toast" role="alert" aria-live="assertive">
+    <span class="fcm-toast-icon" aria-hidden="true">N</span>
+    <div class="fcm-toast-content">
+      <div id="fcm-toast-title">Notification</div>
+      <div id="fcm-toast-body"></div>
+    </div>
+    <button
+      class="fcm-toast-close"
+      type="button"
+      onclick="document.getElementById('fcm-toast').classList.remove('show')"
+      aria-label="Close"
+    >
+      x
+    </button>
+  </div>
+
+  <main>
+    <section class="card" id="input-panel" aria-label="Data Input">
+      <div class="panel-title">Data Input</div>
+
+      <div id="drop-zone" aria-label="Upload crop image">
+        <input type="file" id="file-input" accept="image/*" aria-label="Choose image file" />
+        <span class="upload-icon" aria-hidden="true">IMG</span>
+        <p>Drop your crop image here</p>
+        <span>or click to browse - JPG / PNG / WEBP</span>
+      </div>
+
+      <div id="preview-container">
+        <img id="preview-img" src="" alt="Uploaded crop image" />
+        <div class="preview-overlay">No file selected</div>
+        <button id="change-image-btn" type="button" aria-label="Change image">Change</button>
+      </div>
+
+      <div class="field">
+        <label for="crop-type">Crop Type</label>
+        <select id="crop-type">
+          <option value="Rice / Paddy">Rice / Paddy</option>
+          <option value="Wheat">Wheat</option>
+          <option value="Maize / Corn">Maize / Corn</option>
+          <option value="Cotton">Cotton</option>
+          <option value="Sugarcane">Sugarcane</option>
+          <option value="Soybean">Soybean</option>
+          <option value="Tomato">Tomato</option>
+          <option value="Potato">Potato</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="temp-slider">Temperature</label>
+        <div class="slider-row">
+          <input
+            type="range"
+            id="temp-slider"
+            min="15"
+            max="50"
+            value="30"
+            step="1"
+            aria-label="Temperature in Celsius"
+          />
+          <span class="slider-value" id="temp-value">30 C</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="humid-slider">Humidity</label>
+        <div class="slider-row">
+          <input
+            type="range"
+            id="humid-slider"
+            min="0"
+            max="100"
+            value="65"
+            step="1"
+            aria-label="Humidity percentage"
+          />
+          <span class="slider-value" id="humid-value">65%</span>
+        </div>
+      </div>
+
+      <div class="env-chips" style="margin-bottom: 0.4rem;">
+        <span class="env-chip" id="geo-status-chip" style="display: none;">Location unavailable</span>
+      </div>
+
+      <button id="analyze-btn" type="button" aria-label="Analyze crop for pests">
+        <span>Analyze Crop</span>
+      </button>
+    </section>
+
+    <section class="card" id="dashboard-panel" aria-label="Analysis Results">
+      <div class="panel-title">Analysis Dashboard</div>
+
+      <div id="idle-state">
+        <div class="idle-graphic" aria-hidden="true">AI</div>
+        <p>Upload a crop image and enter field conditions to begin pest analysis.</p>
+      </div>
+
+      <div id="loading-state" role="status" aria-live="polite">
+        <div class="loader-ring"></div>
+        <div class="loader-text">Analyzing your crop...</div>
+        <div class="loader-steps">
+          <div class="loader-step" data-step="0">
+            <span class="step-icon">1</span><span>Processing image</span>
+          </div>
+          <div class="loader-step" data-step="1">
+            <span class="step-icon">2</span><span>AI pest detection</span>
+          </div>
+          <div class="loader-step" data-step="2">
+            <span class="step-icon">3</span><span>Risk calculation</span>
+          </div>
+          <div class="loader-step" data-step="3">
+            <span class="step-icon">4</span><span>Generating recommendations</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="results-state">
+        <div class="pest-header">
+          <div class="pest-icon-big" id="result-pest-icon">P</div>
+          <div class="pest-info">
+            <div class="pest-name" id="result-pest-name">-</div>
+            <div class="pest-sci" id="result-pest-sci"></div>
+            <div class="pest-desc" id="result-pest-desc">-</div>
+            <div class="confidence-row">
+              <span class="confidence-label">Confidence</span>
+              <div class="confidence-bar-bg">
+                <div class="confidence-bar-fill" id="conf-bar"></div>
+              </div>
+              <span class="confidence-pct" id="conf-pct">-%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="risk-section">
+          <span class="risk-badge" id="risk-badge">-</span>
+          <div class="risk-details" id="risk-detail-text">
+            <strong>Calculating...</strong>
+          </div>
+        </div>
+
+        <div class="env-chips">
+          <span class="env-chip" id="env-temp-chip">Temperature -</span>
+          <span class="env-chip" id="env-humid-chip">Humidity -</span>
+          <span class="env-chip" id="env-crop-chip">Crop -</span>
+        </div>
+
+        <div class="rec-section">
+          <h3>Recommended Actions</h3>
+          <ul class="rec-list" id="rec-list" aria-label="Recommendations"></ul>
+        </div>
+
+        <div class="prevention-box">
+          <span class="prev-icon" aria-hidden="true">TIP</span>
+          <span id="prevention-text">-</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="history-panel" aria-label="Scan History">
+      <div class="panel-title">Scan History</div>
+      <div id="history-list">
+        <div class="history-empty">No scans yet.<br />Upload your first crop image.</div>
+      </div>
+    </section>
+  </main>
+
+  <section class="analytics-panel" aria-label="Analytics">
+    <div class="card">
+      <div class="panel-title">Leaf Folder Population Trend</div>
+      <div class="analytics-header">
+        <p class="analytics-subtitle">Detection count and average confidence over the last 14 days</p>
+        <span class="analytics-pest-tag">Leaf Folder - <em>Cnaphalocrocis medinalis</em></span>
+      </div>
+      <div class="chart-container">
+        <canvas id="leaf-folder-chart" aria-label="Leaf Folder population chart"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p>KDAPES - AI-powered pest detection for farmers - Use responsibly</p>
+    <p style="margin-top: 4px;">Always verify with a local agricultural officer before applying pesticides.</p>
+  </footer>
+
+  <div id="model-status" role="status">Loading AI model...</div>
+
+  <script src="recommendations.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
